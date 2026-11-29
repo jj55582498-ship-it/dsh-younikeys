@@ -94,34 +94,6 @@ export const DESCRIPTORS = Object.freeze([
   },
 ])
 
-function appendTagToUserMessage(messages, tag) {
-  if (!tag || !Array.isArray(messages) || messages.length === 0) return messages
-  const nextMessages = messages.slice()
-  for (let i = nextMessages.length - 1; i >= 0; i--) {
-    const msg = nextMessages[i]
-    if (msg?.role !== 'user' && msg?.source?.kind !== 'user') continue
-    if (typeof msg.content === 'string') {
-      nextMessages[i] = { ...msg, content: `${msg.content}\n\n${tag}` }
-      break
-    }
-    if (Array.isArray(msg.content)) {
-      const cloned = msg.content.slice()
-      let patched = false
-      for (let j = cloned.length - 1; j >= 0; j--) {
-        if (cloned[j]?.type === 'text' && typeof cloned[j].text === 'string') {
-          cloned[j] = { ...cloned[j], text: `${cloned[j].text}\n\n${tag}` }
-          patched = true
-          break
-        }
-      }
-      if (!patched) cloned.push({ type: 'text', text: tag })
-      nextMessages[i] = { ...msg, content: cloned }
-      break
-    }
-  }
-  return nextMessages
-}
-
 export const name = PACKAGE_NAME
 export const inject = ['agents', 'typert', 'systemPrompt']
 
@@ -149,9 +121,12 @@ export function apply(ctx, config = {}) {
   })
   ctx.on('session/disposed', (session) => {
     chosen.delete(session.id)
+    turnTags.delete(session.id)
   })
 
   let latestMetrics = null
+  /** 按会话保存当前轮的微表情标签，仅注入 systemPrompt，不污染前端用户气泡。 */
+  const turnTags = new Map()
 
   class YounikeysService {
     typertRemote = Object.freeze({
@@ -182,7 +157,8 @@ export function apply(ctx, config = {}) {
     text: (context) => {
       const session = context?.agent?.session
       if (!session || presetOf(session) !== presetId) return ''
-      return SYSTEM_RULE
+      const tag = turnTags.get(session.id)
+      return tag ? `${SYSTEM_RULE}\n\n本轮用户输入实测（仅你可见，用户气泡中不显示）：\n${tag}` : SYSTEM_RULE
     },
   })
   if (typeof disposeSection === 'function') {
@@ -198,16 +174,16 @@ export function apply(ctx, config = {}) {
     const hasUser = decision.messages.some((m) => m?.source?.kind === 'user' || m?.role === 'user')
     if (!hasUser) return decision
 
-    let tag = ''
+    const sid = agent.session?.id ?? agent.id
     if (latestMetrics && Date.now() - latestMetrics.at <= 30_000) {
-      tag = formatMicroExpression(latestMetrics)
+      const tag = formatMicroExpression(latestMetrics)
       latestMetrics = null
+      if (sid) turnTags.set(sid, tag)
+      trace(`captured tag for systemPrompt session=${sid} tag=${tag}`)
+    } else if (sid) {
+      turnTags.delete(sid)
     }
-    if (!tag) return decision
-
-    const messages = appendTagToUserMessage(decision.messages, tag)
-    trace(`injected tag session=${agent.id} tag=${tag}`)
-    return { ...decision, messages }
+    return decision
   })
 
   ctx.on('llm/stream', (options, next) => {
