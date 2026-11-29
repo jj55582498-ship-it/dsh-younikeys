@@ -94,21 +94,14 @@ export const DESCRIPTORS = Object.freeze([
   },
 ])
 
-function injectPromptAndTag(options, tag) {
-  const nextSystem = typeof options.system === 'string' && options.system.length > 0
-    ? `${options.system}\n\n${SYSTEM_RULE}`
-    : SYSTEM_RULE
-
-  if (!tag || !Array.isArray(options.messages) || options.messages.length === 0) {
-    return { ...options, system: nextSystem }
-  }
-
-  const messages = options.messages.slice()
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i]
-    if (msg?.role !== 'user') continue
+function appendTagToUserMessage(messages, tag) {
+  if (!tag || !Array.isArray(messages) || messages.length === 0) return messages
+  const nextMessages = messages.slice()
+  for (let i = nextMessages.length - 1; i >= 0; i--) {
+    const msg = nextMessages[i]
+    if (msg?.role !== 'user' && msg?.source?.kind !== 'user') continue
     if (typeof msg.content === 'string') {
-      messages[i] = { ...msg, content: `${msg.content}\n\n${tag}` }
+      nextMessages[i] = { ...msg, content: `${msg.content}\n\n${tag}` }
       break
     }
     if (Array.isArray(msg.content)) {
@@ -122,15 +115,15 @@ function injectPromptAndTag(options, tag) {
         }
       }
       if (!patched) cloned.push({ type: 'text', text: tag })
-      messages[i] = { ...msg, content: cloned }
+      nextMessages[i] = { ...msg, content: cloned }
       break
     }
   }
-  return { ...options, system: nextSystem, messages }
+  return nextMessages
 }
 
 export const name = PACKAGE_NAME
-export const inject = ['agents', 'typert']
+export const inject = ['agents', 'typert', 'systemPrompt']
 
 export function apply(ctx, config = {}) {
   const presetId = String(config?.agentPreset ?? 'younikeys')
@@ -183,17 +176,45 @@ export function apply(ctx, config = {}) {
     invocations: DESCRIPTORS,
   })
 
-  ctx.on('llm/stream', (options, next) => {
-    const agent = ctx.agents?.currentInitiator?.()
-    if (!agent || presetOf(agent.session) !== presetId) return next()
+  const disposeSection = ctx.systemPrompt?.section?.({
+    name: `${PACKAGE_NAME}:rule`,
+    order: 950,
+    text: (context) => {
+      const session = context?.agent?.session
+      if (!session || presetOf(session) !== presetId) return ''
+      return SYSTEM_RULE
+    },
+  })
+  if (typeof disposeSection === 'function') {
+    ctx.effect(() => disposeSection)
+  }
+
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next()
+    const agent = payload?.agent
+    if (!agent || presetOf(agent.session) !== presetId) return decision
+    if (!decision || decision.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
+
+    const hasUser = decision.messages.some((m) => m?.source?.kind === 'user' || m?.role === 'user')
+    if (!hasUser) return decision
 
     let tag = ''
     if (latestMetrics && Date.now() - latestMetrics.at <= 30_000) {
       tag = formatMicroExpression(latestMetrics)
       latestMetrics = null
     }
-    const patchedOptions = injectPromptAndTag(options, tag)
-    const upstream = next(patchedOptions)
+    if (!tag) return decision
+
+    const messages = appendTagToUserMessage(decision.messages, tag)
+    trace(`injected tag session=${agent.id} tag=${tag}`)
+    return { ...decision, messages }
+  })
+
+  ctx.on('llm/stream', (options, next) => {
+    const agent = ctx.agents?.currentInitiator?.()
+    if (!agent || presetOf(agent.session) !== presetId) return next()
+
+    const upstream = next()
 
     return (async function* () {
       const iterator = upstream[Symbol.asyncIterator]()
