@@ -1,0 +1,7 @@
+# 键盘读心模式：宿主钩子按 preset `younikeys` 认会话。
+- insert:
+    - id: dsh-younikeys
+      name: dsh-younikeys
+      config:
+        # 只认这个 preset 的会话
+        agentPreset: younikeys
