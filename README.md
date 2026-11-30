@@ -20,6 +20,7 @@
 ### 怎么装 & 怎么用？
 
 - **安装**：直接在 DSH 插件市场搜索 `dsh-younikeys` 点击安装；
+- **npm 安装**：`npm install dsh-younikeys`；
 - 或者把本页面的 GitHub 链接（`https://github.com/jj55582498-ship-it/dsh-younikeys`）直接发给你的 DSH Agent，跟它说“帮我装一下这个插件”，它自己就会装好。
 - **用法**：新建会话时在模式列表里选 **键盘读心模式**，正常敲字发消息就行——建议打字前先想好措辞，别在输入框里反复删改。
 
