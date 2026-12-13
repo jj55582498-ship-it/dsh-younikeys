@@ -1,6 +1,6 @@
 {
   "name": "dsh-younikeys",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "键盘读心模式：实时捕捉打字耗时、退格次数、停顿与秒粘贴，隐式喂给 AI 生成油腻霸总脑补 + 正经回答。",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -36,7 +36,8 @@
     }
   },
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=22.16.0",
+    "dsh": ">=0.2.2-rc.3 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "repository": {
     "type": "git",
